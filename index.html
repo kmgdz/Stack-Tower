@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="x-ogp-key" content="e0b78b21-e933-45a4-8840-0030a939afdc" id="ogp-key-meta" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Stack Tower</title>
+<link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0a0a0f;
+    --panel: #12121a;
+    --accent: #00ffe7;
+    --accent2: #ff3cac;
+    --gold: #ffd166;
+    --text: #e8e8f0;
+    --muted: #555570;
+    --glow: 0 0 12px rgba(0,255,231,0.6);
+    --glow2: 0 0 12px rgba(255,60,172,0.6);
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Share Tech Mono', monospace;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+  }
+
+  /* scanline overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.08) 2px,
+      rgba(0,0,0,0.08) 4px
+    );
+    pointer-events: none;
+    z-index: 100;
+  }
+
+  #wrapper {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0;
+  }
+
+  #hud {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    width: 320px;
+    padding: 0 4px 10px;
+  }
+
+  .hud-block { display: flex; flex-direction: column; gap: 2px; }
+  .hud-label { font-size: 10px; color: var(--muted); letter-spacing: 0.12em; text-transform: uppercase; }
+  .hud-value {
+    font-family: 'Black Ops One', cursive;
+    font-size: 28px;
+    color: var(--accent);
+    text-shadow: var(--glow);
+    line-height: 1;
+  }
+  .hud-value.best { color: var(--gold); text-shadow: 0 0 12px rgba(255,209,102,0.7); font-size: 20px; }
+
+  #canvas-wrap {
+    position: relative;
+    border: 1px solid rgba(0,255,231,0.2);
+    box-shadow: 0 0 30px rgba(0,255,231,0.08), inset 0 0 30px rgba(0,0,0,0.5);
+  }
+
+  canvas { display: block; }
+
+  #overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(10,10,15,0.88);
+    gap: 16px;
+    transition: opacity 0.3s;
+  }
+  #overlay.hidden { opacity: 0; pointer-events: none; }
+
+  .big-title {
+    font-family: 'Black Ops One', cursive;
+    font-size: 48px;
+    color: var(--accent);
+    text-shadow: var(--glow), 0 0 40px rgba(0,255,231,0.4);
+    letter-spacing: 2px;
+    line-height: 1;
+  }
+
+  .subtitle {
+    font-size: 12px;
+    color: var(--muted);
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+  }
+
+  .game-over-score {
+    font-family: 'Black Ops One', cursive;
+    font-size: 36px;
+    color: var(--accent2);
+    text-shadow: var(--glow2);
+  }
+
+  .start-btn {
+    margin-top: 8px;
+    background: transparent;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 14px;
+    letter-spacing: 0.15em;
+    padding: 12px 36px;
+    cursor: pointer;
+    text-transform: uppercase;
+    box-shadow: var(--glow), inset 0 0 20px rgba(0,255,231,0.05);
+    transition: background 0.2s, box-shadow 0.2s;
+  }
+  .start-btn:hover, .start-btn:active {
+    background: rgba(0,255,231,0.12);
+    box-shadow: 0 0 24px rgba(0,255,231,0.8), inset 0 0 20px rgba(0,255,231,0.1);
+  }
+
+  #tap-hint {
+    font-size: 11px;
+    color: var(--muted);
+    letter-spacing: 0.1em;
+    animation: blink 1.4s ease-in-out infinite;
+  }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.2} }
+
+  #combo-flash {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    font-family: 'Black Ops One', cursive;
+    font-size: 32px;
+    color: var(--gold);
+    text-shadow: 0 0 20px rgba(255,209,102,0.9);
+    pointer-events: none;
+    opacity: 0;
+    white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+
+<div id="wrapper">
+  <div id="hud">
+    <div class="hud-block">
+      <div class="hud-label">Score</div>
+      <div class="hud-value" id="score-disp">0</div>
+    </div>
+    <div class="hud-block" style="text-align:right">
+      <div class="hud-label">Best</div>
+      <div class="hud-value best" id="best-disp">0</div>
+    </div>
+  </div>
+
+  <div id="canvas-wrap">
+    <canvas id="c"></canvas>
+    <div id="combo-flash"></div>
+
+    <div id="overlay">
+      <div class="big-title" id="overlay-title">STACK</div>
+      <div class="subtitle" id="overlay-sub">drop the block — build the tower</div>
+      <div class="game-over-score" id="overlay-score" style="display:none"></div>
+      <button class="start-btn" id="start-btn">[ START ]</button>
+      <div id="tap-hint">tap · click · space</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const overlay = document.getElementById('overlay');
+const scoreDisp = document.getElementById('score-disp');
+const bestDisp = document.getElementById('best-disp');
+const startBtn = document.getElementById('start-btn');
+const overlayTitle = document.getElementById('overlay-title');
+const overlaySub = document.getElementById('overlay-sub');
+const overlayScore = document.getElementById('overlay-score');
+const comboFlash = document.getElementById('combo-flash');
+
+// Responsive sizing
+const W = Math.min(320, window.innerWidth - 8);
+const H = Math.min(560, window.innerHeight - 120);
+canvas.width = W;
+canvas.height = H;
+document.getElementById('hud').style.width = W + 'px';
+
+// Game constants
+const BLOCK_H = 22;
+const VISIBLE_ROWS = Math.floor(H / BLOCK_H);
+const START_W = Math.floor(W * 0.62);
+const MIN_W = 12;
+const SPEED_BASE = 2.2;
+const SPEED_INC = 0.07;
+
+// Palette
+const COLORS = [
+  ['#00ffe7','#00bfad'],
+  ['#ff3cac','#c0257d'],
+  ['#ffd166','#c09030'],
+  ['#a29bfe','#6c5ce7'],
+  ['#55efc4','#00b894'],
+  ['#fd79a8','#e84393'],
+  ['#74b9ff','#0984e3'],
+];
+
+// State
+let state = 'idle'; // idle | playing | dead
+let blocks = [];
+let moving = null;
+let score = 0;
+let best = parseInt(localStorage.getItem('stackBest') || '0');
+let combo = 0;
+let raf;
+let camOffset = 0; // how many blocks scrolled up
+let particles = [];
+
+bestDisp.textContent = best;
+
+// ─── BLOCK STRUCTURE ──────────────────────────────────────────────────────────
+// { x, y, w, colorIdx }  — y in "block rows" from bottom (0 = floor)
+
+function colorSet(idx) { return COLORS[idx % COLORS.length]; }
+
+function newMovingBlock(prevW, colorIdx) {
+  const w = Math.max(MIN_W, prevW);
+  return {
+    x: 0,
+    y: blocks.length,  // row index
+    w,
+    colorIdx,
+    dir: 1,
+    speed: SPEED_BASE + score * SPEED_INC,
+  };
+}
+
+// ─── INIT ─────────────────────────────────────────────────────────────────────
+function startGame() {
+  blocks = [];
+  particles = [];
+  score = 0;
+  combo = 0;
+  camOffset = 0;
+  scoreDisp.textContent = '0';
+
+  // Base block
+  blocks.push({ x: Math.floor((W - START_W) / 2), y: 0, w: START_W, colorIdx: 0 });
+
+  // First moving block
+  moving = newMovingBlock(START_W, 1);
+  moving.x = 0;
+  moving.dir = 1;
+
+  state = 'playing';
+  overlay.classList.add('hidden');
+
+  if (raf) cancelAnimationFrame(raf);
+  loop();
+}
+
+// ─── DROP ─────────────────────────────────────────────────────────────────────
+function drop() {
+  if (state !== 'playing') return;
+
+  const top = blocks[blocks.length - 1];
+  const mx = moving.x;
+  const mw = moving.w;
+  const tx = top.x;
+  const tw = top.w;
+
+  const overlapL = Math.max(mx, tx);
+  const overlapR = Math.min(mx + mw, tx + tw);
+  const overlap = overlapR - overlapL;
+
+  if (overlap <= 0) {
+    // Missed entirely
+    gameOver();
+    return;
+  }
+
+  // Perfect drop bonus
+  const diff = Math.abs(overlap - tw);
+  if (diff <= 3) {
+    // Perfect! snap to parent
+    combo++;
+    spawnCombo(combo);
+    blocks.push({ x: tx, y: moving.y, w: tw, colorIdx: moving.colorIdx });
+    score++;
+  } else {
+    combo = 0;
+    blocks.push({ x: overlapL, y: moving.y, w: overlap, colorIdx: moving.colorIdx });
+    // Chopped off part — particle burst
+    const chopX = mx < tx ? mx : mx + mw - (mw - overlap);
+    const chopW = mw - overlap;
+    spawnChop(chopX, moving.y, chopW, moving.colorIdx);
+    score++;
+  }
+
+  scoreDisp.textContent = score;
+
+  // Scroll camera up when tower grows tall
+  const visThreshold = Math.floor(VISIBLE_ROWS * 0.38);
+  if (blocks.length - camOffset > VISIBLE_ROWS - visThreshold) {
+    camOffset++;
+  }
+
+  // Next moving block
+  const newColorIdx = moving.colorIdx + 1;
+  const newW = blocks[blocks.length - 1].w;
+  moving = newMovingBlock(newW, newColorIdx);
+  moving.x = -moving.w;
+  moving.dir = 1;
+  moving.speed = SPEED_BASE + score * SPEED_INC;
+}
+
+// ─── GAME OVER ────────────────────────────────────────────────────────────────
+function gameOver() {
+  state = 'dead';
+  if (score > best) {
+    best = score;
+    localStorage.setItem('stackBest', best);
+    bestDisp.textContent = best;
+  }
+  overlayTitle.textContent = 'GAME OVER';
+  overlaySub.textContent = 'you dropped it';
+  overlayScore.style.display = 'block';
+  overlayScore.textContent = score + (score === 1 ? ' floor' : ' floors');
+  startBtn.textContent = '[ PLAY AGAIN ]';
+  overlay.classList.remove('hidden');
+}
+
+// ─── PARTICLES ────────────────────────────────────────────────────────────────
+function spawnChop(bx, row, bw, colorIdx) {
+  const [c1] = colorSet(colorIdx);
+  const cy = rowToPixelY(row);
+  for (let i = 0; i < 8; i++) {
+    particles.push({
+      x: bx + Math.random() * bw,
+      y: cy,
+      vx: (Math.random() - 0.5) * 4,
+      vy: -Math.random() * 5 - 1,
+      life: 1,
+      decay: 0.04 + Math.random() * 0.03,
+      color: c1,
+      size: 3 + Math.random() * 4,
+    });
+  }
+}
+
+let comboTimer = null;
+function spawnCombo(n) {
+  comboFlash.textContent = n >= 3 ? `PERFECT x${n}!` : 'PERFECT!';
+  comboFlash.style.opacity = '1';
+  if (comboTimer) clearTimeout(comboTimer);
+  comboTimer = setTimeout(() => { comboFlash.style.opacity = '0'; }, 700);
+}
+
+// ─── COORDINATES ──────────────────────────────────────────────────────────────
+function rowToPixelY(row) {
+  // row 0 = bottom floor, grows upward
+  const localRow = row - camOffset;
+  return H - (localRow + 1) * BLOCK_H;
+}
+
+// ─── DRAW ─────────────────────────────────────────────────────────────────────
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  // Background grid lines
+  ctx.strokeStyle = 'rgba(0,255,231,0.04)';
+  ctx.lineWidth = 1;
+  for (let y = 0; y < H; y += BLOCK_H) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+
+  // Stacked blocks
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i];
+    const py = rowToPixelY(b.y);
+    if (py < -BLOCK_H || py > H) continue;
+    drawBlock(b.x, py, b.w, BLOCK_H, b.colorIdx, false);
+  }
+
+  // Moving block
+  if (moving && state === 'playing') {
+    const py = rowToPixelY(moving.y);
+    drawBlock(moving.x, py, moving.w, BLOCK_H, moving.colorIdx, true);
+  }
+
+  // Guide line from top of stack
+  if (state === 'playing' && blocks.length) {
+    const top = blocks[blocks.length - 1];
+    const py = rowToPixelY(top.y);
+    ctx.strokeStyle = 'rgba(0,255,231,0.12)';
+    ctx.setLineDash([4, 6]);
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(top.x, 0); ctx.lineTo(top.x, py); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(top.x + top.w, 0); ctx.lineTo(top.x + top.w, py); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Particles
+  for (const p of particles) {
+    ctx.globalAlpha = p.life;
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x - p.size/2, p.y - p.size/2, p.size, p.size);
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawBlock(x, y, w, h, colorIdx, isMoving) {
+  const [c1, c2] = colorSet(colorIdx);
+
+  // Shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.4)';
+  ctx.fillRect(x + 3, y + 3, w, h);
+
+  // Body
+  ctx.fillStyle = c2;
+  ctx.fillRect(x, y, w, h);
+
+  // Top highlight stripe
+  ctx.fillStyle = c1;
+  ctx.fillRect(x, y, w, 5);
+
+  // Left highlight
+  ctx.fillStyle = 'rgba(255,255,255,0.15)';
+  ctx.fillRect(x, y, 4, h);
+
+  // Glow border for moving block
+  if (isMoving) {
+    ctx.strokeStyle = c1;
+    ctx.lineWidth = 1.5;
+    ctx.shadowColor = c1;
+    ctx.shadowBlur = 10;
+    ctx.strokeRect(x + 0.75, y + 0.75, w - 1.5, h - 1.5);
+    ctx.shadowBlur = 0;
+  }
+
+  // Score label on floor block
+  if (!isMoving && colorIdx === 0 && w > 50) {
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.font = '10px "Share Tech Mono"';
+    ctx.textAlign = 'center';
+    ctx.fillText('BASE', x + w/2, y + h - 6);
+  }
+}
+
+// ─── LOOP ─────────────────────────────────────────────────────────────────────
+function loop() {
+  // Move block
+  if (moving && state === 'playing') {
+    moving.x += moving.speed * moving.dir;
+    if (moving.x + moving.w >= W) { moving.x = W - moving.w; moving.dir = -1; }
+    if (moving.x <= 0) { moving.x = 0; moving.dir = 1; }
+  }
+
+  // Update particles
+  for (const p of particles) {
+    p.x += p.vx;
+    p.y += p.vy;
+    p.vy += 0.3;
+    p.life -= p.decay;
+  }
+  particles = particles.filter(p => p.life > 0);
+
+  draw();
+  raf = requestAnimationFrame(loop);
+}
+
+// ─── INPUT ────────────────────────────────────────────────────────────────────
+startBtn.addEventListener('click', e => { e.stopPropagation(); startGame(); });
+
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space' || e.code === 'ArrowDown' || e.code === 'Enter') {
+    e.preventDefault();
+    if (state === 'playing') drop();
+  }
+});
+
+canvas.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  if (state === 'playing') drop();
+});
+
+document.addEventListener('pointerdown', e => {
+  if (state === 'idle') return;
+  if (e.target === startBtn || startBtn.contains(e.target)) return;
+  if (state === 'dead') return;
+});
+
+// Initial draw (idle)
+(function idleDraw() {
+  ctx.clearRect(0,0,W,H);
+  ctx.strokeStyle = 'rgba(0,255,231,0.04)';
+  ctx.lineWidth = 1;
+  for (let y = 0; y < H; y += BLOCK_H) {
+    ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke();
+  }
+  // Draw a little demo stack
+  const demoColors = [0,1,2,3,4];
+  const demoWidths = [200,170,140,110,80];
+  for (let i = 0; i < demoColors.length; i++) {
+    const w = demoWidths[i];
+    const x = (W - w) / 2;
+    const y = H - (i+1)*BLOCK_H;
+    drawBlock(x, y, w, BLOCK_H, demoColors[i], false);
+  }
+})();
+</script>
+</body>
+</html>
